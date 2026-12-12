@@ -49,21 +49,26 @@ def _quote(identifier: str) -> str:
 
 
 def _is_in_memory(con: duckdb.DuckDBPyConnection) -> bool:
-    """Whether every database attached to *con* is memory-backed.
+    """Whether the current database on *con* is memory-backed.
 
-    ``con.register`` binds a Python object to the connection only for
-    its lifetime — never to the catalog on disk. A view created over
-    that binding is ordinary catalog DDL, so on a file-backed database
-    it persists after the flat table it selects from is gone, and a
-    later connection resolves it into "Table ... does not exist".
-    In-memory databases have nothing to outlive, so mirroring there is
-    safe.
+    The schema mirror is created with unqualified DDL, so it lands in
+    *con*'s current database — other attached databases are irrelevant.
+    ``con.register`` binds a Python object to the connection
+    only for its lifetime, never to the catalog on disk. A view created
+    over that binding is ordinary catalog DDL, so on a file-backed
+    database it persists after the flat table it selects from is gone,
+    and a later connection resolves it into "Table ... does not exist".
+    A memory-backed database has nothing to outlive, so mirroring there
+    is safe.
     """
     try:
-        rows = con.execute("PRAGMA database_list").fetchall()
+        path = con.execute(
+            "SELECT path FROM duckdb_databases() "
+            "WHERE database_name = current_database()"
+        ).fetchone()[0]
     except Exception:  # noqa: BLE001 — conservative: assume persistent
         return False
-    return all(path is None for _, _, path in rows)
+    return path is None
 
 
 def _mirror_as_schema(
